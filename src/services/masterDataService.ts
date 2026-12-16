@@ -308,6 +308,27 @@ export async function sendDriverPasswordReset(email: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+export async function deleteDriver(driverId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    const current = readPreview(PREVIEW_DRIVERS_KEY, DEFAULT_PREVIEW_DRIVERS);
+    writePreview(
+      PREVIEW_DRIVERS_KEY,
+      current.filter((d) => d.id !== driverId)
+    );
+    return;
+  }
+
+  const { error } = await supabase.from('drivers').delete().eq('id', driverId);
+  if (error) {
+    if (error.message.includes('violates foreign key constraint')) {
+      throw new Error(
+        'Driver tidak dapat dihapus karena sudah memiliki riwayat pengiriman atau GPS. Silakan nonaktifkan akun driver sebagai gantinya.'
+      );
+    }
+    throw new Error(error.message);
+  }
+}
+
 /* ============================================================================
  * VEHICLES CRUD
  * ========================================================================== */

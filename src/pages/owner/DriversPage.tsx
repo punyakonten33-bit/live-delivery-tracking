@@ -4,6 +4,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
   UserCheck,
   UserX,
   X,
@@ -11,6 +12,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import {
   createDriverAccount,
+  deleteDriver,
   listDrivers,
   sendDriverPasswordReset,
   updateDriver,
@@ -164,6 +166,19 @@ export const DriversPage: React.FC = () => {
       await loadData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengubah status driver');
+    }
+  };
+
+  const handleDeleteDriver = async (d: Driver) => {
+    const name = d.profile?.full_name ?? d.driver_code;
+    if (!window.confirm(`Hapus permanen driver ${name}?`)) return;
+    setErrorMsg(null);
+    try {
+      await deleteDriver(d.id);
+      setNoticeMsg(`Driver ${name} berhasil dihapus.`);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus driver');
     }
   };
 
@@ -336,6 +351,14 @@ export const DriversPage: React.FC = () => {
                           ) : (
                             <UserCheck className="h-4 w-4 text-emerald-600" />
                           )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDriver(d)}
+                          title="Hapus Driver"
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </td>

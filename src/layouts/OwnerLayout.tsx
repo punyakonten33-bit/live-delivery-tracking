@@ -46,7 +46,7 @@ export const OwnerLayout: React.FC = () => {
   const companyName = profile?.company?.name ?? 'Perusahaan Logistik';
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-slate-50">
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-slate-50">
       {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
@@ -57,7 +57,7 @@ export const OwnerLayout: React.FC = () => {
 
       {/* Dark Navy Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-900 text-slate-100 transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-900 text-slate-100 pt-[var(--safe-top)] pb-[var(--safe-bottom)] transition-transform duration-200 lg:static lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -130,7 +130,8 @@ export const OwnerLayout: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         {/* Header */}
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-6">
+        <header className="shrink-0 border-b border-slate-200 bg-white pt-[var(--safe-top)]">
+          <div className="flex h-14 sm:h-16 items-center justify-between px-4 lg:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -194,10 +195,11 @@ export const OwnerLayout: React.FC = () => {
               </button>
             </div>
           </div>
+          </div>
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+        <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 lg:p-6 pb-[calc(1rem+var(--safe-bottom))]">
           <Outlet />
         </main>
       </div>

@@ -38,7 +38,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-slate-900 px-4 py-8">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center bg-slate-900 px-4 pt-[calc(2rem+var(--safe-top))] pb-[calc(2rem+var(--safe-bottom))]">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
         {/* Brand */}
         <div className="mb-6 flex flex-col items-center text-center">

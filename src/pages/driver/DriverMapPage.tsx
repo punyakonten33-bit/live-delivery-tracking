@@ -331,7 +331,7 @@ export const DriverMapPage: React.FC = () => {
       </div>
 
       {/* Map Container */}
-      <div className="relative flex-1 min-h-[260px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+      <div className="relative flex-1 min-h-[200px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
         <div ref={mapContainerRef} className="h-full w-full z-0" />
         <span className="absolute top-2 right-2 z-[400] rounded-lg bg-slate-900/80 px-2 py-1 text-[10px] font-semibold text-white">
           {useGoogle ? 'Google Maps' : 'OpenStreetMap'}

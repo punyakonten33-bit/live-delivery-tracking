@@ -97,7 +97,9 @@ export const LiveTrackingPage: React.FC = () => {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
 
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'moving' | 'stopped' | 'stale'
@@ -524,26 +526,26 @@ export const LiveTrackingPage: React.FC = () => {
   };
 
   return (
-    <div className="relative flex h-[calc(100vh-7rem)] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-xs">
+    <div className="relative flex h-[calc(100dvh-6.25rem-var(--safe-top)-var(--safe-bottom))] min-h-[380px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-xs">
       {/* Main Interactive Map Canvas */}
-      <div className="relative flex-1 h-full">
+      <div className="relative flex-1 h-full min-w-0">
         <div ref={mapContainerRef} className="h-full w-full z-0" />
 
         {/* Top-Left Map Controls */}
-        <div className="absolute top-3 left-3 z-[400] flex flex-wrap items-center gap-2">
+        <div className="absolute top-2.5 left-2.5 right-28 sm:right-auto sm:top-3 sm:left-3 z-[400] flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={handleFitAll}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-3 py-2 text-xs font-bold text-slate-800 shadow-md backdrop-blur hover:bg-white"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs font-bold text-slate-800 shadow-md backdrop-blur hover:bg-white"
           >
             <Maximize2 className="h-3.5 w-3.5 text-blue-600" />
-            Tampilkan Semua ({enrichedLocations.length})
+            Semua ({enrichedLocations.length})
           </button>
 
           <button
             type="button"
             onClick={() => setShowRoutes((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold shadow-md backdrop-blur ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs font-bold shadow-md backdrop-blur ${
               showRoutes
                 ? 'bg-blue-600 text-white'
                 : 'bg-white/95 text-slate-700'
@@ -557,7 +559,7 @@ export const LiveTrackingPage: React.FC = () => {
             Rute {showRoutes ? 'Aktif' : 'Tersembunyi'}
           </button>
 
-          <span className="rounded-xl bg-slate-900/85 px-3 py-2 text-[11px] font-semibold text-white shadow-md backdrop-blur">
+          <span className="hidden sm:inline-block rounded-xl bg-slate-900/85 px-3 py-2 text-[11px] font-semibold text-white shadow-md backdrop-blur">
             {useGoogle ? 'Google Maps' : 'OpenStreetMap (Gratis)'}
           </span>
         </div>
@@ -566,7 +568,7 @@ export const LiveTrackingPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setPanelOpen((v) => !v)}
-          className="absolute top-3 right-3 z-[400] inline-flex items-center gap-1 rounded-xl bg-slate-900/90 px-3 py-2 text-xs font-bold text-white shadow-md"
+          className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-[460] inline-flex items-center gap-1 rounded-xl bg-slate-900/90 px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs font-bold text-white shadow-md"
         >
           {panelOpen ? (
             <>
@@ -679,7 +681,7 @@ export const LiveTrackingPage: React.FC = () => {
 
       {/* Collapsible Driver Side Panel */}
       {panelOpen && (
-        <aside className="flex w-80 shrink-0 flex-col border-l border-slate-200 bg-white">
+        <aside className="absolute inset-y-0 right-0 z-[450] flex w-72 max-w-[85vw] shrink-0 flex-col border-l border-slate-200 bg-white shadow-2xl lg:static lg:w-80 lg:shadow-none">
           <div className="border-b border-slate-100 p-3.5 space-y-2.5">
             <div className="text-xs font-extrabold text-slate-900">
               Driver Terpantau ({filteredList.length})

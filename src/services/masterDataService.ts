@@ -1,4 +1,8 @@
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import {
+  createIsolatedSupabaseClient,
+  isSupabaseConfigured,
+  supabase,
+} from '@/lib/supabase';
 import type {
   Customer,
   Driver,
@@ -149,13 +153,91 @@ export async function createDriverAccount(
     return newDriver;
   }
 
+  if (!companyId) {
+    throw new Error(
+      'Data perusahaan (company_id) tidak ditemukan pada akun Anda. Silakan muat ulang atau login kembali.'
+    );
+  }
+
+  // Jalur 1: Coba Edge Function create-driver (jika sudah di-deploy)
   const { data, error } = await supabase.functions.invoke('create-driver', {
     body: input,
   });
 
-  if (error) throw new Error(error.message);
-  if (data?.error) throw new Error(data.error);
-  return data.driver as Driver;
+  if (!error && !data?.error && data?.driver) {
+    return data.driver as Driver;
+  }
+
+  // Jika Edge Function mengembalikan pesan validasi bisnis (400/403), tampilkan langsung
+  if (data?.error && typeof data.error === 'string') {
+    throw new Error(data.error);
+  }
+
+  // Jalur 2 (Fallback): Edge Function belum di-deploy -> daftar via isolated signUp + RPC
+  const isolatedClient = createIsolatedSupabaseClient();
+  if (!isolatedClient) {
+    throw new Error(
+      error?.message ?? 'Konfigurasi Supabase tidak tersedia untuk membuat akun driver.'
+    );
+  }
+
+  const { data: signUpData, error: signUpError } = await isolatedClient.auth.signUp({
+    email: input.email.trim(),
+    password: input.password,
+    options: {
+      data: {
+        full_name: input.full_name.trim(),
+        role: 'driver',
+      },
+    },
+  });
+
+  if (signUpError || !signUpData.user) {
+    throw new Error(
+      signUpError?.message ??
+        error?.message ??
+        'Gagal membuat akun autentikasi driver.'
+    );
+  }
+
+  const { data: driverId, error: rpcError } = await supabase.rpc(
+    'register_driver_profile',
+    {
+      p_user_id: signUpData.user.id,
+      p_full_name: input.full_name.trim(),
+      p_email: input.email.trim(),
+      p_phone: input.phone || null,
+      p_driver_code: input.driver_code.trim(),
+      p_address: input.address || null,
+      p_license_number: input.license_number || null,
+    }
+  );
+
+  if (rpcError) {
+    if (
+      rpcError.message.includes('register_driver_profile') &&
+      rpcError.message.includes('Could not find the function')
+    ) {
+      throw new Error(
+        'Edge Function create-driver belum di-deploy dan SQL migrasi 005_driver_rpc_and_rls_fix.sql belum dijalankan di Supabase.'
+      );
+    }
+    throw new Error(rpcError.message);
+  }
+
+  const { data: createdDriver, error: fetchErr } = await supabase
+    .from('drivers')
+    .select('*, profile:profiles(*)')
+    .eq('id', driverId)
+    .single();
+
+  if (fetchErr || !createdDriver) {
+    throw new Error(
+      fetchErr?.message ?? 'Driver tersimpan tetapi gagal memuat ulang data.'
+    );
+  }
+
+  return createdDriver as Driver;
 }
 
 export async function updateDriver(
@@ -280,16 +362,22 @@ export async function createVehicle(
     return item;
   }
 
+  if (!companyId) {
+    throw new Error(
+      'Data perusahaan (company_id) tidak ditemukan pada akun Anda. Silakan muat ulang atau login kembali.'
+    );
+  }
+
   const { data, error } = await supabase
     .from('vehicles')
     .insert({
       company_id: companyId,
-      name: input.name,
+      name: input.name.trim(),
       vehicle_type: input.vehicle_type,
-      plate_number: input.plate_number.toUpperCase(),
-      brand: input.brand || null,
-      model: input.model || null,
-      color: input.color || null,
+      plate_number: input.plate_number.trim().toUpperCase(),
+      brand: input.brand.trim() || null,
+      model: input.model.trim() || null,
+      color: input.color.trim() || null,
       year: input.year,
       status: input.status,
     })
@@ -404,17 +492,23 @@ export async function createCustomer(
     return item;
   }
 
+  if (!companyId) {
+    throw new Error(
+      'Data perusahaan (company_id) tidak ditemukan pada akun Anda. Silakan muat ulang atau login kembali.'
+    );
+  }
+
   const { data, error } = await supabase
     .from('customers')
     .insert({
       company_id: companyId,
-      name: input.name,
-      phone: input.phone,
-      email: input.email || null,
-      address: input.address,
+      name: input.name.trim(),
+      phone: input.phone.trim(),
+      email: input.email.trim() || null,
+      address: input.address.trim(),
       latitude: input.latitude,
       longitude: input.longitude,
-      notes: input.notes || null,
+      notes: input.notes.trim() || null,
     })
     .select('*')
     .single();

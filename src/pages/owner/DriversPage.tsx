@@ -37,6 +37,7 @@ export const DriversPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     full_name: '',
@@ -69,6 +70,7 @@ export const DriversPage: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingDriver(null);
+    setModalError(null);
     setForm({
       full_name: '',
       email: '',
@@ -84,6 +86,7 @@ export const DriversPage: React.FC = () => {
 
   const openEditModal = (d: Driver) => {
     setEditingDriver(d);
+    setModalError(null);
     setForm({
       full_name: d.profile?.full_name ?? '',
       email: d.profile?.email ?? '',
@@ -101,6 +104,7 @@ export const DriversPage: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     setErrorMsg(null);
+    setModalError(null);
     try {
       if (editingDriver) {
         await updateDriver(editingDriver.id, editingDriver.profile_id, {
@@ -127,7 +131,9 @@ export const DriversPage: React.FC = () => {
       setModalOpen(false);
       await loadData();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan driver');
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan driver';
+      setModalError(msg);
+      setErrorMsg(msg);
     } finally {
       setSaving(false);
     }
@@ -343,8 +349,8 @@ export const DriversPage: React.FC = () => {
 
       {/* Create / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-extrabold text-slate-900">
                 {editingDriver ? 'Edit Data Driver' : 'Tambah Akun Driver Baru'}
@@ -358,8 +364,14 @@ export const DriversPage: React.FC = () => {
               </button>
             </div>
 
+            {modalError && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {modalError}
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
                     Kode Driver *

@@ -37,6 +37,7 @@ export const VehiclesPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     name: '',
@@ -69,6 +70,7 @@ export const VehiclesPage: React.FC = () => {
 
   const openCreate = () => {
     setEditing(null);
+    setModalError(null);
     setForm({
       name: '',
       vehicle_type: 'van',
@@ -84,6 +86,7 @@ export const VehiclesPage: React.FC = () => {
 
   const openEdit = (v: Vehicle) => {
     setEditing(v);
+    setModalError(null);
     setForm({
       name: v.name,
       vehicle_type: v.vehicle_type,
@@ -101,6 +104,7 @@ export const VehiclesPage: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     setErrorMsg(null);
+    setModalError(null);
     const payload = {
       name: form.name,
       vehicle_type: form.vehicle_type,
@@ -108,7 +112,7 @@ export const VehiclesPage: React.FC = () => {
       brand: form.brand,
       model: form.model,
       color: form.color,
-      year: form.year ? Number(form.year) : null,
+      year: form.year.trim() ? Number(form.year) : null,
       status: form.status,
     };
 
@@ -121,7 +125,9 @@ export const VehiclesPage: React.FC = () => {
       setModalOpen(false);
       await loadData();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan kendaraan');
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan kendaraan';
+      setModalError(msg);
+      setErrorMsg(msg);
     } finally {
       setSaving(false);
     }
@@ -296,8 +302,8 @@ export const VehiclesPage: React.FC = () => {
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-extrabold text-slate-900">
                 {editing ? 'Edit Kendaraan' : 'Tambah Kendaraan Baru'}
@@ -311,8 +317,14 @@ export const VehiclesPage: React.FC = () => {
               </button>
             </div>
 
+            {modalError && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {modalError}
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
                     Nama Kendaraan *

@@ -21,6 +21,7 @@ export const CustomersPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     name: '',
@@ -52,6 +53,7 @@ export const CustomersPage: React.FC = () => {
 
   const openCreate = () => {
     setEditing(null);
+    setModalError(null);
     setForm({
       name: '',
       phone: '',
@@ -66,6 +68,7 @@ export const CustomersPage: React.FC = () => {
 
   const openEdit = (c: Customer) => {
     setEditing(c);
+    setModalError(null);
     setForm({
       name: c.name,
       phone: c.phone,
@@ -82,6 +85,7 @@ export const CustomersPage: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     setErrorMsg(null);
+    setModalError(null);
 
     const payload = {
       name: form.name,
@@ -102,7 +106,9 @@ export const CustomersPage: React.FC = () => {
       setModalOpen(false);
       await loadData();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pelanggan');
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan pelanggan';
+      setModalError(msg);
+      setErrorMsg(msg);
     } finally {
       setSaving(false);
     }
@@ -250,8 +256,8 @@ export const CustomersPage: React.FC = () => {
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-extrabold text-slate-900">
                 {editing ? 'Edit Pelanggan' : 'Tambah Pelanggan Baru'}
@@ -264,6 +270,12 @@ export const CustomersPage: React.FC = () => {
                 <X className="h-5 w-5" />
               </button>
             </div>
+
+            {modalError && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {modalError}
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
               <div>

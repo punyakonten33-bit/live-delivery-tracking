@@ -147,20 +147,8 @@ async function sendPayloadToBackend(payload: QueuedGpsPayload): Promise<void> {
     return;
   }
 
-  // Production: insert historical point & upsert driver_live_locations
-  const { error: histErr } = await supabase.from('gps_locations').insert({
-    company_id: payload.company_id,
-    driver_id: payload.driver_id,
-    delivery_order_id: payload.delivery_order_id,
-    latitude: payload.latitude,
-    longitude: payload.longitude,
-    accuracy: payload.accuracy,
-    speed: payload.speed,
-    heading: payload.heading,
-    recorded_at: payload.recorded_at,
-  });
-  if (histErr) throw new Error(histErr.message);
-
+  // Production: upsert live position first so Owner map always updates immediately,
+  // then record historical telemetry point
   const { error: liveErr } = await supabase
     .from('driver_live_locations')
     .upsert(
@@ -182,6 +170,19 @@ async function sendPayloadToBackend(payload: QueuedGpsPayload): Promise<void> {
       { onConflict: 'driver_id' }
     );
   if (liveErr) throw new Error(liveErr.message);
+
+  const { error: histErr } = await supabase.from('gps_locations').insert({
+    company_id: payload.company_id,
+    driver_id: payload.driver_id,
+    delivery_order_id: payload.delivery_order_id,
+    latitude: payload.latitude,
+    longitude: payload.longitude,
+    accuracy: payload.accuracy,
+    speed: payload.speed,
+    heading: payload.heading,
+    recorded_at: payload.recorded_at,
+  });
+  if (histErr) throw new Error(histErr.message);
 }
 
 export async function flushOfflineGpsQueue(): Promise<number> {
@@ -269,24 +270,32 @@ export function startGpsWatcher(params: {
       ? haversineMeters(lastCoords.lat, lastCoords.lng, latitude, longitude)
       : 999;
 
-    const speedKmh = speed != null && speed >= 0 ? speed * 3.6 : 0;
-    const isMoving = speedKmh > 2 || movedMeters > 6;
+    const speedKmh =
+      speed != null && Number.isFinite(speed) && speed >= 0 ? speed * 3.6 : 0;
+    const isMoving = speedKmh > 1.5 || movedMeters > 4;
     const requiredInterval = isMoving
       ? cfg.movingIntervalMs
       : cfg.stoppedIntervalMs;
 
-    if (Date.now() - lastSentAt < requiredInterval && movedMeters < 5) {
+    if (Date.now() - lastSentAt < requiredInterval && movedMeters < 4) {
       return;
     }
 
+    const safeAccuracy =
+      accuracy != null && Number.isFinite(accuracy) && accuracy >= 0
+        ? accuracy
+        : null;
+
     const gpsStatus: GpsStatus =
-      accuracy != null && accuracy > cfg.maxAcceptableAccuracyMeters
+      safeAccuracy != null && safeAccuracy > cfg.maxAcceptableAccuracyMeters
         ? 'weak'
         : 'active';
 
     const recordedAt = new Date(ts).toISOString();
     const safeHeading =
-      heading != null && Number.isFinite(heading) ? heading : 0;
+      heading != null && Number.isFinite(heading)
+        ? ((heading % 360) + 360) % 360
+        : 0;
 
     const payload: QueuedGpsPayload = {
       company_id: params.companyId,
@@ -295,8 +304,8 @@ export function startGpsWatcher(params: {
       vehicle_id: params.vehicleId,
       latitude,
       longitude,
-      accuracy: accuracy ?? null,
-      speed: Math.round(speedKmh * 10) / 10,
+      accuracy: safeAccuracy,
+      speed: Math.max(0, Math.round(speedKmh * 10) / 10),
       heading: safeHeading,
       gps_status: gpsStatus,
       is_moving: isMoving,
@@ -432,13 +441,28 @@ export function startGpsWatcher(params: {
     },
     {
       enableHighAccuracy: true,
-      maximumAge: 3000,
+      maximumAge: 2000,
       timeout: 15000,
     }
   );
 
+  // Fallback active polling on web/PWA so movement updates reliably every 5s
+  const pollTimer = window.setInterval(() => {
+    if (Date.now() - lastSentAt < cfg.movingIntervalMs) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy, speed, heading } = pos.coords;
+        const ts = pos.timestamp || Date.now();
+        void handleSample(latitude, longitude, accuracy, speed, heading, ts);
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+    );
+  }, cfg.movingIntervalMs);
+
   return () => {
     navigator.geolocation.clearWatch(watchId);
+    window.clearInterval(pollTimer);
     window.removeEventListener('online', handleOnline);
     window.removeEventListener('offline', handleOffline);
   };

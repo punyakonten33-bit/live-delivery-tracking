@@ -145,9 +145,25 @@ export const LiveTrackingPage: React.FC = () => {
 
     const staleTimer = setInterval(() => setTick((t) => t + 1), 10_000);
 
+    // Polling fallback every 5s so live map remains responsive even if Realtime publication is off
+    const livePollTimer = setInterval(() => {
+      fetchLiveLocations(companyId)
+        .then((lives) => {
+          setLiveMap((prev) => {
+            const next = { ...prev };
+            lives.forEach((l) => {
+              next[l.driver_id] = l;
+            });
+            return next;
+          });
+        })
+        .catch(() => {});
+    }, 5_000);
+
     return () => {
       unsub();
       clearInterval(staleTimer);
+      clearInterval(livePollTimer);
     };
   }, [companyId]);
 
@@ -253,8 +269,7 @@ export const LiveTrackingPage: React.FC = () => {
           });
         } else if (
           prev &&
-          (prev.lat !== nextPos.lat || prev.lng !== nextPos.lng) &&
-          loc.is_moving
+          (prev.lat !== nextPos.lat || prev.lng !== nextPos.lng)
         ) {
           cancelAnimRef.current.get(loc.driver_id)?.();
           const cancel = animateVehicleMovement(
@@ -266,7 +281,7 @@ export const LiveTrackingPage: React.FC = () => {
             driverName,
             plateNumber,
             loc.speed,
-            1200,
+            1000,
             (framePos) => {
               if (followSelected && selectedDriverId === loc.driver_id) {
                 map.panTo(framePos);
@@ -289,6 +304,10 @@ export const LiveTrackingPage: React.FC = () => {
             plateNumber,
             loc.speed
           );
+          prevPosRef.current.set(loc.driver_id, {
+            ...nextPos,
+            heading: computedHeading,
+          });
         }
       } else if (!useGoogle && lMapRef.current) {
         const map = lMapRef.current;
@@ -316,8 +335,7 @@ export const LiveTrackingPage: React.FC = () => {
           });
         } else if (
           prev &&
-          (prev.lat !== nextPos.lat || prev.lng !== nextPos.lng) &&
-          loc.is_moving
+          (prev.lat !== nextPos.lat || prev.lng !== nextPos.lng)
         ) {
           cancelAnimRef.current.get(loc.driver_id)?.();
           const cancel = animateLeafletVehicleMovement(
@@ -329,7 +347,7 @@ export const LiveTrackingPage: React.FC = () => {
             driverName,
             plateNumber,
             loc.speed,
-            1200,
+            1000,
             (framePos) => {
               if (followSelected && selectedDriverId === loc.driver_id) {
                 map.panTo([framePos.lat, framePos.lng]);
@@ -352,6 +370,10 @@ export const LiveTrackingPage: React.FC = () => {
             plateNumber,
             loc.speed
           );
+          prevPosRef.current.set(loc.driver_id, {
+            ...nextPos,
+            heading: computedHeading,
+          });
         }
       }
     });

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { AlertTriangle, Navigation, Radio, WifiOff } from 'lucide-react';
-import { useAuth } from '@/contexts/AuthContext';
+import { useDriverGps } from '@/contexts/DriverGpsContext';
 import {
   calculateRoute,
   drawActualRoute,
@@ -16,18 +16,9 @@ import {
   drawLeafletPlannedRoute,
   initializeLeafletMap,
 } from '@/lib/leafletMaps';
-import { listDriverAssignedOrders } from '@/services/deliveryService';
-import {
-  DEFAULT_GPS_CONFIG,
-  startGpsWatcher,
-  type GpsEngineState,
-} from '@/services/gpsTrackingService';
-import type { DeliveryOrder } from '@/types/database';
 
 export const DriverMapPage: React.FC = () => {
-  const { profile } = useAuth();
-  const companyId = profile?.company_id ?? '';
-  const profileId = profile?.id ?? '';
+  const { driverId, activeOrder, gpsState, toggleTracking } = useDriverGps();
   const useGoogle = isGoogleMapsConfigured;
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -40,38 +31,7 @@ export const DriverMapPage: React.FC = () => {
   const lActualRef = useRef<L.Polyline | null>(null);
 
   const actualPathRef = useRef<Array<{ lat: number; lng: number }>>([]);
-  const stopWatcherRef = useRef<(() => void) | null>(null);
-
-  const [driverId, setDriverId] = useState<string | null>(null);
-  const [activeOrder, setActiveOrder] = useState<DeliveryOrder | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [gpsState, setGpsState] = useState<GpsEngineState>({
-    isTracking: false,
-    gpsStatus: 'offline',
-    error: null,
-    lastSample: null,
-    queuedCount: 0,
-    isOnline: navigator.onLine,
-  });
-
-  useEffect(() => {
-    if (!companyId || !profileId) return;
-    listDriverAssignedOrders(companyId, profileId)
-      .then((res) => {
-        setDriverId(res.driverId);
-        const ongoing = res.orders.find((o) =>
-          [
-            'assigned',
-            'heading_to_pickup',
-            'picked_up',
-            'in_transit',
-            'arrived',
-          ].includes(o.status)
-        );
-        setActiveOrder(ongoing ?? null);
-      })
-      .catch(() => {});
-  }, [companyId, profileId]);
 
   useEffect(() => {
     let mounted = true;
@@ -217,33 +177,8 @@ export const DriverMapPage: React.FC = () => {
     }
   }, [gpsState.lastSample, mapReady, useGoogle]);
 
-  useEffect(() => {
-    return () => {
-      stopWatcherRef.current?.();
-    };
-  }, []);
-
   const handleToggleTracking = () => {
-    if (gpsState.isTracking) {
-      stopWatcherRef.current?.();
-      stopWatcherRef.current = null;
-      setGpsState((prev) => ({
-        ...prev,
-        isTracking: false,
-        gpsStatus: 'offline',
-      }));
-      return;
-    }
-
-    if (!driverId) return;
-    stopWatcherRef.current = startGpsWatcher({
-      companyId,
-      driverId,
-      deliveryOrderId: activeOrder?.id ?? null,
-      vehicleId: activeOrder?.active_assignment?.vehicle_id ?? null,
-      config: DEFAULT_GPS_CONFIG,
-      onStateChange: setGpsState,
-    });
+    toggleTracking();
   };
 
   return (

@@ -1,12 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Crosshair, MapPin, X } from 'lucide-react';
+import { Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
 import {
   isGoogleMapsConfigured,
   loadGoogleMaps,
   reverseGeocodeLocation,
 } from '@/lib/googleMaps';
-import { initializeLeafletMap, reverseGeocodeOsm } from '@/lib/leafletMaps';
+import {
+  initializeLeafletMap,
+  parseCoordinatesOrMapsUrl,
+  reverseGeocodeOsm,
+  searchOsmLocations,
+  type GeocodedPlace,
+} from '@/lib/leafletMaps';
 
 interface MapLocationPickerModalProps {
   open: boolean;
@@ -50,6 +56,11 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
   const [address, setAddress] = useState<string>(initialAddress ?? '');
   const [resolving, setResolving] = useState(false);
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<GeocodedPlace[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
   const resolveAddress = async (lat: number, lng: number) => {
     setResolving(true);
     try {
@@ -64,10 +75,31 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
     }
   };
 
+  const moveMapTo = (lat: number, lng: number, customAddress?: string) => {
+    setCoords({ lat, lng });
+    if (useGoogle && gMapRef.current && gMarkerRef.current) {
+      gMapRef.current.panTo({ lat, lng });
+      gMapRef.current.setZoom(16);
+      gMarkerRef.current.setPosition({ lat, lng });
+    } else if (lMapRef.current && lMarkerRef.current) {
+      lMapRef.current.setView([lat, lng], 16);
+      lMarkerRef.current.setLatLng([lat, lng]);
+    }
+
+    if (customAddress) {
+      setAddress(customAddress);
+    } else {
+      void resolveAddress(lat, lng);
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
     setCoords({ lat: defaultLat, lng: defaultLng });
     setAddress(initialAddress ?? '');
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchError(null);
 
     let mounted = true;
 
@@ -93,7 +125,7 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
           const updatePos = (lat: number, lng: number) => {
             setCoords({ lat, lng });
             marker.setPosition({ lat, lng });
-            resolveAddress(lat, lng);
+            void resolveAddress(lat, lng);
           };
 
           map.addListener('click', (e: google.maps.MapMouseEvent) => {
@@ -140,7 +172,7 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
       const updatePos = (lat: number, lng: number) => {
         setCoords({ lat, lng });
         marker.setLatLng([lat, lng]);
-        resolveAddress(lat, lng);
+        void resolveAddress(lat, lng);
       };
 
       map.on('click', (e: L.LeafletMouseEvent) => {
@@ -167,21 +199,46 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
     };
   }, [open, defaultLat, defaultLng, initialAddress, useGoogle]);
 
+  const handleSearchLocation = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const query = searchQuery.trim();
+    if (!query) return;
+
+    setSearchError(null);
+    setSearchResults([]);
+
+    // 1. Cek apakah user menempel link Google Maps atau koordinat langsung
+    const parsedCoords = parseCoordinatesOrMapsUrl(query);
+    if (parsedCoords) {
+      moveMapTo(parsedCoords.lat, parsedCoords.lng);
+      return;
+    }
+
+    // 2. Cari nama tempat / alamat melalui Geocoder
+    setSearching(true);
+    try {
+      const results = await searchOsmLocations(query);
+      if (results.length === 0) {
+        setSearchError(
+          'Lokasi tidak ditemukan. Coba kata kunci lain (misal: nama jalan + kota) atau tempel link Google Maps.'
+        );
+      } else {
+        setSearchResults(results);
+        if (results.length === 1) {
+          moveMapTo(results[0].lat, results[0].lng, results[0].displayName);
+          setSearchResults([]);
+        }
+      }
+    } finally {
+      setSearching(false);
+    }
+  };
+
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setCoords({ lat, lng });
-        if (useGoogle && gMapRef.current && gMarkerRef.current) {
-          gMapRef.current.panTo({ lat, lng });
-          gMarkerRef.current.setPosition({ lat, lng });
-        } else if (lMapRef.current && lMarkerRef.current) {
-          lMapRef.current.setView([lat, lng], 16);
-          lMarkerRef.current.setLatLng([lat, lng]);
-        }
-        resolveAddress(lat, lng);
+        moveMapTo(pos.coords.latitude, pos.coords.longitude);
       },
       () => {},
       { enableHighAccuracy: true, timeout: 10000 }
@@ -208,8 +265,70 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
           </button>
         </div>
 
+        {/* Search Address / Paste Google Maps Link */}
+        <div className="relative border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleSearchLocation();
+                  }
+                }}
+                placeholder="Cari alamat/tempat (misal: Cikarang) atau tempel link Google Maps..."
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs outline-none focus:border-blue-500"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSearchLocation()}
+              disabled={searching}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+            >
+              {searching ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Search className="h-3.5 w-3.5" />
+              )}
+              Cari
+            </button>
+          </div>
+
+          {searchError && (
+            <div className="mt-1.5 text-[11px] font-medium text-rose-600">
+              {searchError}
+            </div>
+          )}
+
+          {searchResults.length > 0 && (
+            <div className="absolute left-4 right-4 top-full z-[500] mt-1 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl divide-y divide-slate-100">
+              {searchResults.map((place, idx) => (
+                <button
+                  key={`${place.lat}-${place.lng}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    moveMapTo(place.lat, place.lng, place.displayName);
+                    setSearchResults([]);
+                  }}
+                  className="flex w-full items-start gap-2 px-3 py-2.5 text-left text-xs hover:bg-blue-50"
+                >
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
+                  <span className="line-clamp-2 text-slate-700">
+                    {place.displayName}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Map Canvas */}
-        <div className="relative h-72 sm:h-96 w-full bg-slate-100">
+        <div className="relative h-64 sm:h-80 w-full bg-slate-100">
           <div ref={mapContainerRef} className="h-full w-full z-0" />
           <button
             type="button"
@@ -241,7 +360,7 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
             <input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Klik pada peta untuk membaca alamat otomatis..."
+              placeholder="Cari di atas atau klik peta untuk mengisi alamat otomatis..."
               className="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-blue-500"
             />
           </div>
@@ -258,7 +377,9 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
               type="button"
               onClick={() =>
                 onSelect({
-                  address: address.trim() || `${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`,
+                  address:
+                    address.trim() ||
+                    `${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`,
                   lat: Number(coords.lat.toFixed(6)),
                   lng: Number(coords.lng.toFixed(6)),
                 })

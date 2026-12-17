@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { MapPin, Pencil, Phone, Plus, Search, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { MapLocationPickerModal } from '@/components/MapLocationPickerModal';
 import {
   createCustomer,
   deleteCustomer,
@@ -22,6 +23,7 @@ export const CustomersPage: React.FC = () => {
   const [editing, setEditing] = useState<Customer | null>(null);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
 
   const [form, setForm] = useState({
     name: '',
@@ -290,6 +292,20 @@ export const CustomersPage: React.FC = () => {
                 />
               </div>
 
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700">
+                  Koordinat & Lokasi Peta
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMapPickerOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
+                >
+                  <MapPin className="h-3 w-3" />
+                  Cari / Pilih di Peta
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
@@ -324,6 +340,20 @@ export const CustomersPage: React.FC = () => {
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-blue-500"
                 />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700">
+                  Koordinat & Lokasi Peta
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMapPickerOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
+                >
+                  <MapPin className="h-3 w-3" />
+                  Cari / Pilih di Peta
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -386,6 +416,23 @@ export const CustomersPage: React.FC = () => {
           </div>
         </div>
       )}
+      <MapLocationPickerModal
+        open={mapPickerOpen}
+        title="Cari & Pilih Lokasi Pelanggan"
+        initialLat={form.latitude ? Number(form.latitude) : undefined}
+        initialLng={form.longitude ? Number(form.longitude) : undefined}
+        initialAddress={form.address}
+        onClose={() => setMapPickerOpen(false)}
+        onSelect={({ address, lat, lng }) => {
+          setForm((prev) => ({
+            ...prev,
+            address: prev.address.trim() ? prev.address : address,
+            latitude: String(lat),
+            longitude: String(lng),
+          }));
+          setMapPickerOpen(false);
+        }}
+      />
     </div>
   );
 };

@@ -207,6 +207,72 @@ export async function reverseGeocodeOsm(
   }
 }
 
+export interface GeocodedPlace {
+  displayName: string;
+  lat: number;
+  lng: number;
+}
+
+export async function searchOsmLocations(
+  query: string
+): Promise<GeocodedPlace[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
+        q
+      )}&countrycodes=id&limit=6`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as Array<{
+      display_name: string;
+      lat: string;
+      lon: string;
+    }>;
+    return data
+      .map((item) => ({
+        displayName: item.display_name,
+        lat: Number(item.lat),
+        lng: Number(item.lon),
+      }))
+      .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Mengekstrak koordinat dari input manual ("-6.2088, 106.8456")
+ * atau link Google Maps (".../@-6.2088,106.8456,17z" / "?q=-6.2088,106.8456").
+ */
+export function parseCoordinatesOrMapsUrl(
+  raw: string
+): { lat: number; lng: number } | null {
+  const text = raw.trim();
+  if (!text) return null;
+
+  // Match @lat,lng or q=lat,lng or ll=lat,lng or direct "lat, lng"
+  const match = text.match(
+    /(?:@|[?&](?:q|ll|query|center)=|^\s*)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/
+  );
+  if (!match) return null;
+
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  ) {
+    return { lat, lng };
+  }
+  return null;
+}
+
 export function drawLeafletPlannedRoute(
   map: L.Map,
   path: Array<{ lat: number; lng: number }>

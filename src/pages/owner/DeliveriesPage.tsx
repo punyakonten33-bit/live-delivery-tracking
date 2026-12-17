@@ -3,6 +3,7 @@ import {
   Ban,
   Clock,
   Eye,
+  MapPin,
   Package,
   Plus,
   RefreshCw,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { MapLocationPickerModal } from '@/components/MapLocationPickerModal';
 import {
   listCustomers,
   listDrivers,
@@ -51,6 +53,9 @@ export const DeliveriesPage: React.FC = () => {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mapPickerTarget, setMapPickerTarget] = useState<
+    'pickup' | 'destination' | null
+  >(null);
 
   const [assignModalOrder, setAssignModalOrder] = useState<DeliveryOrder | null>(null);
   const [assignForm, setAssignForm] = useState({
@@ -514,7 +519,17 @@ export const DeliveriesPage: React.FC = () => {
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                <div className="font-bold text-slate-800">Lokasi Pengambilan</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-slate-800">Lokasi Pengambilan</div>
+                  <button
+                    type="button"
+                    onClick={() => setMapPickerTarget('pickup')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
+                  >
+                    <MapPin className="h-3 w-3" />
+                    Pilih di Peta
+                  </button>
+                </div>
                 <input
                   required
                   value={form.pickup_address}
@@ -551,7 +566,17 @@ export const DeliveriesPage: React.FC = () => {
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                <div className="font-bold text-slate-800">Lokasi Tujuan</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-slate-800">Lokasi Tujuan</div>
+                  <button
+                    type="button"
+                    onClick={() => setMapPickerTarget('destination')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                  >
+                    <MapPin className="h-3 w-3" />
+                    Pilih di Peta
+                  </button>
+                </div>
                 <input
                   required
                   value={form.destination_address}
@@ -889,6 +914,48 @@ export const DeliveriesPage: React.FC = () => {
           </div>
         </div>
       )}
+      <MapLocationPickerModal
+        open={mapPickerTarget !== null}
+        title={
+          mapPickerTarget === 'pickup'
+            ? 'Pilih Titik Lokasi Pengambilan'
+            : 'Pilih Titik Lokasi Tujuan'
+        }
+        initialLat={
+          mapPickerTarget === 'pickup'
+            ? Number(form.pickup_lat)
+            : Number(form.destination_lat)
+        }
+        initialLng={
+          mapPickerTarget === 'pickup'
+            ? Number(form.pickup_lng)
+            : Number(form.destination_lng)
+        }
+        initialAddress={
+          mapPickerTarget === 'pickup'
+            ? form.pickup_address
+            : form.destination_address
+        }
+        onClose={() => setMapPickerTarget(null)}
+        onSelect={({ address, lat, lng }) => {
+          if (mapPickerTarget === 'pickup') {
+            setForm((prev) => ({
+              ...prev,
+              pickup_address: address,
+              pickup_lat: String(lat),
+              pickup_lng: String(lng),
+            }));
+          } else if (mapPickerTarget === 'destination') {
+            setForm((prev) => ({
+              ...prev,
+              destination_address: address,
+              destination_lat: String(lat),
+              destination_lng: String(lng),
+            }));
+          }
+          setMapPickerTarget(null);
+        }}
+      />
     </div>
   );
 };

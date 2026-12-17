@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { nativeBackgroundAdapter } from '@/services/nativeLocationAdapter';
 import type { DriverLiveLocation, GpsLocation, GpsStatus } from '@/types/database';
 
 const OFFLINE_QUEUE_KEY = 'ldts_offline_gps_queue';
@@ -252,114 +253,166 @@ export function startGpsWatcher(params: {
   window.addEventListener('online', handleOnline);
   window.addEventListener('offline', handleOffline);
 
+  const handleSample = async (
+    latitude: number,
+    longitude: number,
+    accuracy: number | null,
+    speed: number | null,
+    heading: number | null,
+    ts: number
+  ) => {
+    if (!isValidCoordinate(latitude, longitude, ts)) {
+      return;
+    }
+
+    const movedMeters = lastCoords
+      ? haversineMeters(lastCoords.lat, lastCoords.lng, latitude, longitude)
+      : 999;
+
+    const speedKmh = speed != null && speed >= 0 ? speed * 3.6 : 0;
+    const isMoving = speedKmh > 2 || movedMeters > 6;
+    const requiredInterval = isMoving
+      ? cfg.movingIntervalMs
+      : cfg.stoppedIntervalMs;
+
+    if (Date.now() - lastSentAt < requiredInterval && movedMeters < 5) {
+      return;
+    }
+
+    const gpsStatus: GpsStatus =
+      accuracy != null && accuracy > cfg.maxAcceptableAccuracyMeters
+        ? 'weak'
+        : 'active';
+
+    const recordedAt = new Date(ts).toISOString();
+    const safeHeading =
+      heading != null && Number.isFinite(heading) ? heading : 0;
+
+    const payload: QueuedGpsPayload = {
+      company_id: params.companyId,
+      driver_id: params.driverId,
+      delivery_order_id: params.deliveryOrderId,
+      vehicle_id: params.vehicleId,
+      latitude,
+      longitude,
+      accuracy: accuracy ?? null,
+      speed: Math.round(speedKmh * 10) / 10,
+      heading: safeHeading,
+      gps_status: gpsStatus,
+      is_moving: isMoving,
+      recorded_at: recordedAt,
+    };
+
+    lastSentAt = Date.now();
+    lastCoords = { lat: latitude, lng: longitude };
+
+    if (!navigator.onLine) {
+      const q = [...readQueue(), payload];
+      writeQueue(q);
+      latestState = {
+        isTracking: true,
+        gpsStatus,
+        error: 'Koneksi terputus — koordinat disimpan ke antrian offline.',
+        lastSample: {
+          latitude,
+          longitude,
+          accuracy: accuracy ?? null,
+          speedKmh: payload.speed,
+          heading: safeHeading,
+          recordedAt,
+        },
+        queuedCount: q.length,
+        isOnline: false,
+      };
+      params.onStateChange(latestState);
+      return;
+    }
+
+    try {
+      await sendPayloadToBackend(payload);
+      const remaining = await flushOfflineGpsQueue();
+      latestState = {
+        isTracking: true,
+        gpsStatus,
+        error:
+          gpsStatus === 'weak'
+            ? `Akurasi GPS rendah (${Math.round(accuracy ?? 0)} m)`
+            : null,
+        lastSample: {
+          latitude,
+          longitude,
+          accuracy: accuracy ?? null,
+          speedKmh: payload.speed,
+          heading: safeHeading,
+          recordedAt,
+        },
+        queuedCount: remaining,
+        isOnline: true,
+      };
+      params.onStateChange(latestState);
+    } catch (err) {
+      const q = [...readQueue(), payload];
+      writeQueue(q);
+      latestState = {
+        ...latestState,
+        queuedCount: q.length,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengirim GPS, disimpan ke antrian.',
+      };
+      params.onStateChange(latestState);
+    }
+  };
+
+  if (nativeBackgroundAdapter.isNativeSupported()) {
+    let nativeWatcherId: string | null = null;
+    let stopped = false;
+
+    nativeBackgroundAdapter
+      .startForegroundService(
+        (sample) => {
+          if (!stopped) {
+            void handleSample(
+              sample.latitude,
+              sample.longitude,
+              sample.accuracy,
+              sample.speed,
+              sample.heading,
+              sample.timestamp
+            );
+          }
+        },
+        (msg) => {
+          latestState = {
+            ...latestState,
+            gpsStatus: 'offline',
+            error: msg,
+          };
+          params.onStateChange(latestState);
+        }
+      )
+      .then((id) => {
+        if (stopped && id) {
+          void nativeBackgroundAdapter.stopForegroundService(id);
+        } else {
+          nativeWatcherId = id;
+        }
+      });
+
+    return () => {
+      stopped = true;
+      void nativeBackgroundAdapter.stopForegroundService(nativeWatcherId);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }
+
   const watchId = navigator.geolocation.watchPosition(
     async (pos) => {
       const { latitude, longitude, accuracy, speed, heading } = pos.coords;
       const ts = pos.timestamp || Date.now();
-
-      if (!isValidCoordinate(latitude, longitude, ts)) {
-        return;
-      }
-
-      const movedMeters = lastCoords
-        ? haversineMeters(lastCoords.lat, lastCoords.lng, latitude, longitude)
-        : 999;
-
-      // Suppress exact duplicate coordinates unless interval elapsed for heartbeat
-      const speedKmh = speed != null && speed >= 0 ? speed * 3.6 : 0;
-      const isMoving = speedKmh > 2 || movedMeters > 6;
-      const requiredInterval = isMoving
-        ? cfg.movingIntervalMs
-        : cfg.stoppedIntervalMs;
-
-      if (Date.now() - lastSentAt < requiredInterval && movedMeters < 5) {
-        return;
-      }
-
-      const gpsStatus: GpsStatus =
-        accuracy != null && accuracy > cfg.maxAcceptableAccuracyMeters
-          ? 'weak'
-          : 'active';
-
-      const recordedAt = new Date(ts).toISOString();
-      const safeHeading =
-        heading != null && Number.isFinite(heading) ? heading : 0;
-
-      const payload: QueuedGpsPayload = {
-        company_id: params.companyId,
-        driver_id: params.driverId,
-        delivery_order_id: params.deliveryOrderId,
-        vehicle_id: params.vehicleId,
-        latitude,
-        longitude,
-        accuracy: accuracy ?? null,
-        speed: Math.round(speedKmh * 10) / 10,
-        heading: safeHeading,
-        gps_status: gpsStatus,
-        is_moving: isMoving,
-        recorded_at: recordedAt,
-      };
-
-      lastSentAt = Date.now();
-      lastCoords = { lat: latitude, lng: longitude };
-
-      if (!navigator.onLine) {
-        const q = [...readQueue(), payload];
-        writeQueue(q);
-        latestState = {
-          isTracking: true,
-          gpsStatus,
-          error: 'Koneksi terputus — koordinat disimpan ke antrian offline.',
-          lastSample: {
-            latitude,
-            longitude,
-            accuracy: accuracy ?? null,
-            speedKmh: payload.speed,
-            heading: safeHeading,
-            recordedAt,
-          },
-          queuedCount: q.length,
-          isOnline: false,
-        };
-        params.onStateChange(latestState);
-        return;
-      }
-
-      try {
-        await sendPayloadToBackend(payload);
-        const remaining = await flushOfflineGpsQueue();
-        latestState = {
-          isTracking: true,
-          gpsStatus,
-          error:
-            gpsStatus === 'weak'
-              ? `Akurasi GPS rendah (${Math.round(accuracy ?? 0)} m)`
-              : null,
-          lastSample: {
-            latitude,
-            longitude,
-            accuracy: accuracy ?? null,
-            speedKmh: payload.speed,
-            heading: safeHeading,
-            recordedAt,
-          },
-          queuedCount: remaining,
-          isOnline: true,
-        };
-        params.onStateChange(latestState);
-      } catch (err) {
-        const q = [...readQueue(), payload];
-        writeQueue(q);
-        latestState = {
-          ...latestState,
-          queuedCount: q.length,
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Gagal mengirim GPS, disimpan ke antrian.',
-        };
-        params.onStateChange(latestState);
-      }
+      await handleSample(latitude, longitude, accuracy, speed, heading, ts);
     },
     (geoErr) => {
       let msg = 'GPS tidak tersedia.';

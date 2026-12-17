@@ -1,16 +1,9 @@
-/**
- * Native Android Foreground Location Service Adapter (Capacitor-Ready)
- *
- * CATATAN PENTING:
- * Browser Geolocation API (`navigator.geolocation.watchPosition`) hanya dijamin
- * berjalan saat aplikasi web/PWA aktif di foreground. Ketika aplikasi masuk ke
- * background atau layar HP terkunci, OS mobile dapat menjeda eksekusi JS.
- *
- * Adapter ini menyediakan kontrak standar agar ketika proyek dibungkus dengan
- * Capacitor + `@capacitor-community/background-geolocation`, tracking background
- * dapat diaktifkan melalui Android Foreground Location Service tanpa mengubah
- * arsitektur `gpsTrackingService.ts`.
- */
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { BackgroundGeolocationPlugin } from '@capacitor-community/background-geolocation';
+
+const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>(
+  'BackgroundGeolocation'
+);
 
 export interface NativeLocationSample {
   latitude: number;
@@ -30,16 +23,61 @@ export interface NativeLocationAdapter {
   stopForegroundService: (watcherId: string | null) => Promise<void>;
 }
 
-export const webForegroundAdapter: NativeLocationAdapter = {
-  isNativeSupported: () => {
-    const win = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
-    return Boolean(win.Capacitor?.isNativePlatform?.());
+export const nativeBackgroundAdapter: NativeLocationAdapter = {
+  isNativeSupported: () => Capacitor.isNativePlatform(),
+
+  startForegroundService: async (onSample, onError) => {
+    try {
+      const watcherId = await BackgroundGeolocation.addWatcher(
+        {
+          backgroundMessage:
+            'Pelacakan GPS aktif untuk pengiriman. Jangan tutup paksa aplikasi.',
+          backgroundTitle: 'FleetTrack Pro — GPS Aktif',
+          requestPermissions: true,
+          stale: false,
+          distanceFilter: 5,
+        },
+        (location, error) => {
+          if (error) {
+            if (error.code === 'NOT_AUTHORIZED') {
+              onError(
+                'Izin lokasi latar belakang ditolak. Aktifkan izin lokasi "Selalu Izinkan" di Pengaturan HP.'
+              );
+            } else {
+              onError(error.message || 'Gagal membaca GPS latar belakang.');
+            }
+            return;
+          }
+          if (!location) return;
+          onSample({
+            latitude: location.latitude,
+            longitude: location.longitude,
+            accuracy: location.accuracy ?? null,
+            speed: location.speed ?? null,
+            heading: location.bearing ?? null,
+            timestamp: location.time ?? Date.now(),
+          });
+        }
+      );
+      return watcherId;
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memulai layanan GPS latar belakang.'
+      );
+      return null;
+    }
   },
-  startForegroundService: async () => {
-    // Web/PWA fallback relies on navigator.geolocation.watchPosition in gpsTrackingService.ts
-    return null;
-  },
-  stopForegroundService: async () => {
-    // No-op on web
+
+  stopForegroundService: async (watcherId) => {
+    if (!watcherId) return;
+    try {
+      await BackgroundGeolocation.removeWatcher({ id: watcherId });
+    } catch {
+      // Ignore cleanup errors
+    }
   },
 };
+
+export const webForegroundAdapter = nativeBackgroundAdapter;
